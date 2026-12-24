@@ -69,6 +69,7 @@ func GetSambaSharesList(ctx echo.Context) error {
 func PostSambaSharesCreate(ctx echo.Context) error {
 	shares := []model.Shares{}
 	ctx.Bind(&shares)
+	names := map[string]bool{} // samba share names are case-insensitive
 	for _, v := range shares {
 		if v.Path == "" {
 			return ctx.JSON(common_err.CLIENT_ERROR, model.Result{Success: common_err.INSUFFICIENT_PERMISSIONS, Message: common_err.GetMsg(common_err.INSUFFICIENT_PERMISSIONS)})
@@ -79,9 +80,11 @@ func PostSambaSharesCreate(ctx echo.Context) error {
 		if len(service.MyService.Shares().GetSharesByPath(v.Path)) > 0 {
 			return ctx.JSON(common_err.CLIENT_ERROR, model.Result{Success: common_err.SHARE_ALREADY_EXISTS, Message: common_err.GetMsg(common_err.SHARE_ALREADY_EXISTS)})
 		}
-		if len(service.MyService.Shares().GetSharesByPath(filepath.Base(v.Path))) > 0 {
+		name := filepath.Base(v.Path)
+		if names[strings.ToLower(name)] || len(service.MyService.Shares().GetSharesByName(name)) > 0 {
 			return ctx.JSON(common_err.CLIENT_ERROR, model.Result{Success: common_err.SHARE_NAME_ALREADY_EXISTS, Message: common_err.GetMsg(common_err.SHARE_NAME_ALREADY_EXISTS)})
 		}
+		names[strings.ToLower(name)] = true
 	}
 	for _, v := range shares {
 		shareDBModel := model2.SharesDBModel{}
