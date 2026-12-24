@@ -91,8 +91,7 @@ func (i *notifyServer) SendFileOperateNotify(nowSend bool) {
 			response, err := MyService.MessageBus().PublishEventWithResponse(context.Background(), common.SERVICENAME, "casaos:file:operate", msg)
 			if err != nil {
 				logger.Error("failed to publish event to message bus", zap.Error(err), zap.Any("event", msg))
-			}
-			if response.StatusCode() != http.StatusOK {
+			} else if response.StatusCode() != http.StatusOK {
 				logger.Error("failed to publish event to message bus", zap.String("status", response.Status()), zap.Any("response", response))
 			}
 			return
@@ -150,8 +149,7 @@ func (i *notifyServer) SendFileOperateNotify(nowSend bool) {
 		response, err := MyService.MessageBus().PublishEventWithResponse(context.Background(), common.SERVICENAME, "casaos:file:operate", msg)
 		if err != nil {
 			logger.Error("failed to publish event to message bus", zap.Error(err), zap.Any("event", msg))
-		}
-		if response.StatusCode() != http.StatusOK {
+		} else if response.StatusCode() != http.StatusOK {
 			logger.Error("failed to publish event to message bus", zap.String("status", response.Status()), zap.Any("response", response))
 		}
 
@@ -219,8 +217,7 @@ func (i *notifyServer) SendFileOperateNotify(nowSend bool) {
 			response, err := MyService.MessageBus().PublishEventWithResponse(context.Background(), common.SERVICENAME, "casaos:file:operate", msg)
 			if err != nil {
 				logger.Error("failed to publish event to message bus", zap.Error(err), zap.Any("event", msg))
-			}
-			if response.StatusCode() != http.StatusOK {
+			} else if response.StatusCode() != http.StatusOK {
 				logger.Error("failed to publish event to message bus", zap.String("status", response.Status()), zap.Any("response", response))
 			}
 			time.Sleep(time.Second * 3)
