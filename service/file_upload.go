@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -12,6 +13,12 @@ import (
 	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
 )
+
+// maxTotalChunks limits the memory that a request can reserve to track an upload.
+const maxTotalChunks = 1 << 24
+
+// ErrInvalidChunk is returned when the chunk numbers sent by the client make no sense.
+var ErrInvalidChunk = errors.New("invalid chunk number or total of chunks")
 
 type FileInfo struct {
 	init             bool
@@ -48,6 +55,10 @@ func (s *FileUploadService) TestChunk(
 		return fmt.Errorf("file not init")
 	}
 
+	if chunkNumber < 1 || chunkNumber > int64(len(fileInfo.uploaded)) {
+		return ErrInvalidChunk
+	}
+
 	// return StatusNoContent instead of 404
 	// the is require by frontend
 	if !fileInfo.uploaded[chunkNumber-1] {
@@ -70,9 +81,19 @@ func (s *FileUploadService) UploadFile(
 	fileName string,
 	bin *multipart.FileHeader,
 ) error {
+	if totalChunks < 1 || totalChunks > maxTotalChunks || chunkNumber < 1 || chunkNumber > totalChunks {
+		return ErrInvalidChunk
+	}
+
 	s.lock.Lock()
 	fileInfoTemp, ok := s.uploadStatus.Load(identifier)
 	var fileInfo *FileInfo
+
+	// the total cannot change in the middle of an upload
+	if ok && int64(len(fileInfoTemp.(*FileInfo).uploaded)) != totalChunks {
+		s.lock.Unlock()
+		return ErrInvalidChunk
+	}
 
 	if relativePath != fileName {
 		// uploaded file is folder

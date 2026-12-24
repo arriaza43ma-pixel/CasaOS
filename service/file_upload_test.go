@@ -73,3 +73,42 @@ func TestUploadFileCanRetryAfterRenameFails(t *testing.T) {
 	assert.NoError(t, uploadChunk(t, s, dir, 1, 1, "abcd"))
 	assert.FileExists(t, target)
 }
+
+func TestUploadFileRejectsInvalidChunks(t *testing.T) {
+	logger.LogInitConsoleOnly()
+	for name, chunk := range map[string]struct{ number, total int64 }{
+		"chunk zero":         {0, 2},
+		"negative chunk":     {-1, 2},
+		"chunk over total":   {3, 2},
+		"no chunks":          {1, 0},
+		"negative total":     {1, -1},
+		"unreasonable total": {1, 1 << 62},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			assert.NotPanics(t, func() {
+				assert.Error(t, uploadChunk(t, NewFileUploadService(), dir, chunk.number, chunk.total, "abcd"))
+			})
+			assert.NoFileExists(t, filepath.Join(dir, "a.txt.tmp"))
+		})
+	}
+}
+
+func TestUploadFileContinuesAfterInvalidChunk(t *testing.T) {
+	logger.LogInitConsoleOnly()
+	dir := t.TempDir()
+	s := NewFileUploadService()
+
+	assert.NoError(t, uploadChunk(t, s, dir, 1, 2, "abcd"))
+	assert.NotPanics(t, func() {
+		assert.Error(t, uploadChunk(t, s, dir, 3, 5, "zzzz")) // different total for the same upload
+		assert.Error(t, s.TestChunk(nil, "id", 0))
+		assert.Error(t, s.TestChunk(nil, "id", 3))
+	})
+	assert.NoError(t, s.TestChunk(nil, "id", 1))
+	assert.NoError(t, uploadChunk(t, s, dir, 2, 2, "ef"))
+
+	content, err := os.ReadFile(filepath.Join(dir, "a.txt"))
+	assert.NoError(t, err)
+	assert.Equal(t, "abcdef", string(content))
+}
