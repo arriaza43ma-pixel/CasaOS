@@ -91,6 +91,7 @@ func (s *FileUploadService) UploadFile(
 		s.lock.Unlock()
 		return err
 	}
+	defer file.Close()
 
 	if !ok {
 
@@ -137,7 +138,14 @@ func (s *FileUploadService) UploadFile(
 		return err
 	}
 
+	// close before renaming, as this may report a delayed write error
+	if err := file.Close(); err != nil {
+		logger.Error("close file error: ", zap.Error(err))
+		return err
+	}
+
 	s.lock.Lock()
+	defer s.lock.Unlock()
 	// handle file after write a chunk
 	// handle single chunk upload twice
 	if !fileInfo.uploaded[chunkNumber-1] {
@@ -147,21 +155,14 @@ func (s *FileUploadService) UploadFile(
 
 	// handle file after write all chunk
 	if fileInfo.uploadedChunkNum == totalChunks {
-		err := file.Close()
-		if err != nil {
-			s.lock.Unlock()
-			logger.Error("close file error: ", zap.Error(err))
-		}
-
 		err = os.Rename(path+"/"+relativePath+".tmp", path+"/"+relativePath)
 		if err != nil {
-			s.lock.Unlock()
 			logger.Error("rename file error: ", zap.Error(err))
+			return err
 		}
 		// remove upload status info after upload complete
 		s.uploadStatus.Delete(identifier)
 	}
-	s.lock.Unlock()
 
 	return nil
 }
