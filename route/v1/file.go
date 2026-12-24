@@ -185,7 +185,7 @@ func GetDownloadFile(ctx echo.Context) error {
 			// 获取文件的名称
 			fileName := path.Base(filePath)
 			ctx.Response().Header().Add("Content-Disposition", "attachment; filename*=utf-8''"+url2.PathEscape(fileName))
-			ctx.File(filePath)
+			return ctx.File(filePath)
 		}
 	}
 
