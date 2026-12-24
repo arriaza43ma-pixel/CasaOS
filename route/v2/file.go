@@ -1,10 +1,13 @@
 package v2
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
+	"github.com/IceWhaleTech/CasaOS-Common/utils"
 	"github.com/IceWhaleTech/CasaOS/codegen"
+	"github.com/IceWhaleTech/CasaOS/service"
 	"github.com/labstack/echo/v4"
 )
 
@@ -79,6 +82,9 @@ func (c *CasaOS) PostUploadFile(ctx echo.Context) error {
 		fileName,
 		bin,
 	)
+	if errors.Is(err, service.ErrInvalidChunk) {
+		return ctx.JSON(http.StatusBadRequest, codegen.BaseResponse{Message: utils.Ptr(err.Error())})
+	}
 	if err != nil {
 		return ctx.JSON(http.StatusInternalServerError, err)
 	}
