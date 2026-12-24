@@ -16,6 +16,8 @@ import (
 	"testing"
 
 	v1 "github.com/IceWhaleTech/CasaOS/route/v1"
+	"github.com/IceWhaleTech/CasaOS/service"
+	model2 "github.com/IceWhaleTech/CasaOS/service/model"
 	"github.com/golang/mock/gomock"
 	"github.com/labstack/echo/v4"
 	"gotest.tools/assert"
@@ -77,4 +79,41 @@ func TestGetSambaSharesList(t *testing.T) {
 		res := executeWithContext()
 		assert.Equal(t, http.StatusOK, res.Code)
 	})
+}
+
+type fakeRepository struct {
+	service.Repository
+	connections *fakeConnections
+}
+
+func (r *fakeRepository) Connections() service.ConnectionsService { return r.connections }
+
+type fakeConnections struct {
+	service.ConnectionsService
+	connection model2.ConnectionsDBModel
+	deleted    []string
+}
+
+func (c *fakeConnections) GetConnectionByID(id string) model2.ConnectionsDBModel { return c.connection }
+func (c *fakeConnections) GetConnectionsList() []model2.ConnectionsDBModel       { return nil }
+func (c *fakeConnections) DeleteConnection(id string)                            { c.deleted = append(c.deleted, id) }
+
+func TestDeleteSambaConnectionsWithHostOffline(t *testing.T) {
+	previous := service.MyService
+	defer func() { service.MyService = previous }()
+
+	// nothing listens on port 1, so the host behaves as offline
+	connections := &fakeConnections{connection: model2.ConnectionsDBModel{
+		Username: "user", Host: "127.0.0.1", Port: "1", Directories: "share", MountPoint: t.TempDir(),
+	}}
+	service.MyService = &fakeRepository{connections: connections}
+
+	response := httptest.NewRecorder()
+	ctx := echo.New().NewContext(httptest.NewRequest(http.MethodDelete, "/", nil), response)
+	ctx.SetParamNames("id")
+	ctx.SetParamValues("7")
+
+	assert.NilError(t, v1.DeleteSambaConnections(ctx))
+	assert.Equal(t, http.StatusOK, response.Code)
+	assert.DeepEqual(t, []string{"7"}, connections.deleted)
 }

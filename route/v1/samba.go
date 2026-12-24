@@ -187,11 +187,8 @@ func DeleteSambaConnections(ctx echo.Context) error {
 	if connection.Username == "" {
 		return ctx.JSON(common_err.CLIENT_ERROR, model.Result{Success: common_err.Record_NOT_EXIST, Message: common_err.GetMsg(common_err.Record_NOT_EXIST)})
 	}
-	mountPointList, err := samba.GetSambaSharesList(connection.Host, connection.Port, connection.Username, connection.Password)
-	// mountPointList, err := service.MyService.System().GetDirPath(connection.MountPoint)
-	if err != nil {
-		return ctx.JSON(common_err.SERVICE_ERROR, model.Result{Success: common_err.SERVICE_ERROR, Message: common_err.GetMsg(common_err.SERVICE_ERROR), Data: err.Error()})
-	}
+	// use the saved directories, so a connection can be deleted while its host is offline
+	mountPointList := strings.Split(connection.Directories, ",")
 	baseHostPath := "/mnt/" + connection.Host
 	for _, v := range mountPointList {
 		if service.IsMounted(baseHostPath + "/" + v) {
