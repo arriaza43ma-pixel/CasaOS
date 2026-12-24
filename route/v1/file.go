@@ -162,9 +162,6 @@ func GetDownloadFile(ctx echo.Context) error {
 			})
 		}
 	}
-	ctx.Request().Header.Add("Content-Type", "application/octet-stream")
-	ctx.Request().Header.Add("Content-Transfer-Encoding", "binary")
-	ctx.Request().Header.Add("Cache-Control", "no-cache")
 	// handles only single files not folders and multiple files
 	if len(list) == 1 {
 
@@ -197,6 +194,18 @@ func GetDownloadFile(ctx echo.Context) error {
 		})
 	}
 
+	commonDir := file.CommonPrefix(filepath.Separator, list...)
+
+	currentPath := filepath.Base(commonDir)
+
+	name := "_" + currentPath
+	name += extension
+	// set the headers before creating the archive, as some formats start writing right away
+	ctx.Response().Header().Set("Content-Type", "application/octet-stream")
+	ctx.Response().Header().Set("Content-Transfer-Encoding", "binary")
+	ctx.Response().Header().Set("Cache-Control", "no-cache")
+	ctx.Response().Header().Set("Content-Disposition", "attachment; filename*=utf-8''"+url.PathEscape(name))
+
 	err = ar.Create(ctx.Response().Writer)
 	if err != nil {
 		return ctx.JSON(common_err.SERVICE_ERROR, model.Result{
@@ -206,13 +215,6 @@ func GetDownloadFile(ctx echo.Context) error {
 		})
 	}
 	defer ar.Close()
-	commonDir := file.CommonPrefix(filepath.Separator, list...)
-
-	currentPath := filepath.Base(commonDir)
-
-	name := "_" + currentPath
-	name += extension
-	ctx.Request().Header.Add("Content-Disposition", "attachment; filename*=utf-8''"+url.PathEscape(name))
 	for _, fname := range list {
 		err = file.AddFile(ar, fname, commonDir)
 		if err != nil {
