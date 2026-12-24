@@ -28,6 +28,7 @@ import (
 	v1 "github.com/IceWhaleTech/CasaOS/route/v1"
 	"github.com/IceWhaleTech/CasaOS/service"
 	"go.uber.org/zap"
+	"golang.org/x/sys/unix"
 )
 
 func InitFunction() {
@@ -73,40 +74,59 @@ func InitNetworkMount() {
 	time.Sleep(time.Second * 10)
 	connections := service.MyService.Connections().GetConnectionsList()
 	for _, v := range connections {
-		connection := service.MyService.Connections().GetConnectionByID(fmt.Sprint(v.ID))
-		directories, err := samba.GetSambaSharesList(connection.Host, connection.Port, connection.Username, connection.Password)
-		if err != nil {
-			service.MyService.Connections().DeleteConnection(fmt.Sprint(connection.ID))
-			logger.Error("mount samba err", zap.Any("err", err), zap.Any("info", connection))
-			continue
-		}
-		baseHostPath := "/mnt/" + connection.Host
-
-		mountPointList, err := service.MyService.System().GetDirPath(baseHostPath)
-		if err != nil {
-			logger.Error("get mount point err", zap.Any("err", err))
-			continue
-		}
-		for _, v := range mountPointList {
-			service.MyService.Connections().UnmountSmaba(v.Path)
-		}
-
-		os.RemoveAll(baseHostPath)
-
-		file.IsNotExistMkDir(baseHostPath)
-		for _, v := range directories {
-			mountPoint := baseHostPath + "/" + v
-			file.IsNotExistMkDir(mountPoint)
-			service.MyService.Connections().MountSmaba(connection.Username, connection.Host, v, connection.Port, mountPoint, connection.Password)
-		}
-		connection.Directories = strings.Join(directories, ",")
-		service.MyService.Connections().UpdateConnection(&connection)
+		remountSambaConnection(fmt.Sprint(v.ID))
 	}
 	err := service.MyService.Storage().CheckAndMountAll()
 	if err != nil {
 		logger.Error("mount storage err", zap.Any("err", err))
 	}
 }
+
+// remountSambaConnection mounts again the shares of a saved connection.
+// An unreachable host is not an error of the connection itself, so it is always kept.
+func remountSambaConnection(id string) {
+	connection := service.MyService.Connections().GetConnectionByID(id)
+	directories, err := samba.GetSambaSharesList(connection.Host, connection.Port, connection.Username, connection.Password)
+	if err != nil {
+		logger.Error("mount samba err", zap.Any("err", err), zap.String("host", connection.Host))
+		return
+	}
+	baseHostPath := "/mnt/" + connection.Host
+
+	mountPointList, err := service.MyService.System().GetDirPath(baseHostPath)
+	if err != nil {
+		logger.Error("get mount point err", zap.Any("err", err))
+		return
+	}
+	releaseMountPoints(mountPointList)
+
+	for _, v := range directories {
+		mountPoint := baseHostPath + "/" + v
+		if service.IsMounted(mountPoint) {
+			continue // could not be unmounted, do not stack another mount on top
+		}
+		file.IsNotExistMkDir(mountPoint)
+		service.MyService.Connections().MountSmaba(connection.Username, connection.Host, v, connection.Port, mountPoint, connection.Password)
+	}
+	connection.Directories = strings.Join(directories, ",")
+	service.MyService.Connections().UpdateConnection(&connection)
+}
+
+// releaseMountPoints unmounts the given paths and removes the directories left empty.
+// It must never delete recursively: if a share is still mounted, that would erase remote files.
+func releaseMountPoints(mountPoints []model.Path) {
+	for _, v := range mountPoints {
+		if err := service.MyService.Connections().UnmountSmaba(v.Path); err != nil {
+			logger.Error("unmount samba err", zap.Error(err), zap.String("path", v.Path))
+			continue
+		}
+		// rmdir only succeeds on empty directories
+		if err := unix.Rmdir(v.Path); err != nil {
+			logger.Info("mount point kept", zap.Error(err), zap.String("path", v.Path))
+		}
+	}
+}
+
 func InitZerotier() {
 	v1.CheckNetwork()
 }
