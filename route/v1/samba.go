@@ -185,6 +185,9 @@ func PostSambaConnectionsCreate(ctx echo.Context) error {
 }
 
 func DeleteSambaConnections(ctx echo.Context) error {
+	service.SambaMountLock.Lock()
+	defer service.SambaMountLock.Unlock()
+
 	id := ctx.Param("id")
 	connection := service.MyService.Connections().GetConnectionByID(id)
 	if connection.Username == "" {

@@ -12,6 +12,7 @@ package service
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/IceWhaleTech/CasaOS/service/model"
 	model2 "github.com/IceWhaleTech/CasaOS/service/model"
@@ -19,6 +20,9 @@ import (
 	"golang.org/x/sys/unix"
 	"gorm.io/gorm"
 )
+
+// SambaMountLock keeps a connection from being deleted while its shares are being mounted.
+var SambaMountLock sync.Mutex
 
 type ConnectionsService interface {
 	GetConnectionsList() (connections []model2.ConnectionsDBModel)

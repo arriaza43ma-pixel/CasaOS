@@ -31,6 +31,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const sambaRetryInterval = time.Minute
+
+// listSambaShares is a variable so that tests do not need a samba server.
+var listSambaShares = samba.GetSambaSharesList
+
 func InitFunction() {
 	go InitNetworkMount()
 	go InitInfo()
@@ -73,30 +78,69 @@ func InitInfo() {
 func InitNetworkMount() {
 	time.Sleep(time.Second * 10)
 	connections := service.MyService.Connections().GetConnectionsList()
+	ids := []string{}
 	for _, v := range connections {
-		remountSambaConnection(fmt.Sprint(v.ID))
+		ids = append(ids, fmt.Sprint(v.ID))
 	}
+	offline := remountSambaConnections(ids, true)
+
 	err := service.MyService.Storage().CheckAndMountAll()
 	if err != nil {
 		logger.Error("mount storage err", zap.Any("err", err))
 	}
+
+	retrySambaConnections(offline, sambaRetryInterval)
+}
+
+// retrySambaConnections keeps trying until every host has answered or its connection is deleted.
+func retrySambaConnections(ids []string, interval time.Duration) {
+	for len(ids) > 0 {
+		time.Sleep(interval)
+		ids = remountSambaConnections(ids, false)
+	}
+}
+
+// remountSambaConnections returns the connections whose host is offline.
+func remountSambaConnections(ids []string, logOffline bool) []string {
+	offline := []string{}
+	for _, id := range ids {
+		err := remountSambaConnection(id)
+		if samba.IsUnreachable(err) {
+			offline = append(offline, id)
+			if !logOffline {
+				continue
+			}
+		}
+		if err != nil {
+			logger.Error("mount samba err", zap.Error(err), zap.String("id", id))
+		}
+	}
+	return offline
 }
 
 // remountSambaConnection mounts again the shares of a saved connection.
 // An unreachable host is not an error of the connection itself, so it is always kept.
-func remountSambaConnection(id string) {
+func remountSambaConnection(id string) error {
 	connection := service.MyService.Connections().GetConnectionByID(id)
-	directories, err := samba.GetSambaSharesList(connection.Host, connection.Port, connection.Username, connection.Password)
-	if err != nil {
-		logger.Error("mount samba err", zap.Any("err", err), zap.String("host", connection.Host))
-		return
+	if connection.Username == "" {
+		return nil // deleted
 	}
-	baseHostPath := "/mnt/" + connection.Host
+	directories, err := listSambaShares(connection.Host, connection.Port, connection.Username, connection.Password)
+	if err != nil {
+		return err
+	}
 
+	service.SambaMountLock.Lock()
+	defer service.SambaMountLock.Unlock()
+	if service.MyService.Connections().GetConnectionByID(id).Username == "" {
+		return nil // deleted while waiting for the host, saving it would bring it back
+	}
+
+	baseHostPath := "/mnt/" + connection.Host
+	file.IsNotExistMkDir(baseHostPath)
 	mountPointList, err := service.MyService.System().GetDirPath(baseHostPath)
 	if err != nil {
-		logger.Error("get mount point err", zap.Any("err", err))
-		return
+		return err
 	}
 	releaseMountPoints(mountPointList)
 
@@ -110,6 +154,8 @@ func remountSambaConnection(id string) {
 	}
 	connection.Directories = strings.Join(directories, ",")
 	service.MyService.Connections().UpdateConnection(&connection)
+	logger.Info("samba connection mounted", zap.String("host", connection.Host))
+	return nil
 }
 
 // releaseMountPoints unmounts the given paths and removes the directories left empty.
